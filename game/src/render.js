@@ -2,7 +2,7 @@
 // layar menang, dan lensa kaca pembesar 2x. Ruang desain 1280 x 720.
 
 import { LEVELS, PANEL_H, PANEL_W } from './levels.js';
-import { formatClock, remainingCount, totalScore, totalStars } from './logic.js';
+import { comboMultiplier, formatClock, remainingCount, totalScore, totalStars } from './logic.js';
 import { drawFoundRing, drawPanelScene } from './scene.js';
 
 export const VIEW_W = 1280;
@@ -148,7 +148,10 @@ function drawPanel(ctx, state, rect, variant, label) {
   text(ctx, label, rect.x + rect.w / 2, rect.y + 23, 16, '#ffd75e');
 }
 
-// Lensa kaca pembesar: wilayah 2x di sekitar pointer pada panel yang disentuh.
+// Lensa kaca pembesar: wilayah 2x di sekitar pointer pada panel yang
+// disentuh. Lensa kecil (radius 62) dan cincin temuan + petunjuk digambar
+// ulang di dalam lensa pada posisi zoom yang selaras dengan panel, supaya
+// isi lensa terbaca sebagai perbesaran sejati, bukan gambar melayang.
 function drawMagnifier(ctx, state) {
   if (!state.magnifierOn || !state.pointer) return;
   const { layout } = state;
@@ -156,8 +159,9 @@ function drawMagnifier(ctx, state) {
   const variant = state.pointer.panel;
   const cx = rect.x + state.pointer.x * layout.scale;
   const cy = rect.y + state.pointer.y * layout.scale;
-  const lensR = 88;
-  const srcR = lensR / (2 * layout.scale);
+  const lensR = 62;
+  const zoom = 2 * layout.scale; // piksel layar per piksel panel di dalam lensa
+  const srcR = lensR / zoom;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, lensR, 0, Math.PI * 2);
@@ -167,22 +171,50 @@ function drawMagnifier(ctx, state) {
     state.pointer.x - srcR, state.pointer.y - srcR, srcR * 2, srcR * 2,
     cx - lensR, cy - lensR, lensR * 2, lensR * 2,
   );
+  // Cincin temuan dan petunjuk pada koordinat zoom yang sama.
+  for (const d of state.level.differences) {
+    if (!state.found.has(d.id)) continue;
+    const lx = cx + (d.x - state.pointer.x) * zoom;
+    const ly = cy + (d.y - state.pointer.y) * zoom;
+    if (Math.hypot(lx - cx, ly - cy) > lensR + (d.r + 8) * zoom) continue;
+    drawFoundRing(ctx, lx, ly, (d.r + 8) * zoom);
+  }
+  if (state.hintTarget && state.timeMs < state.hintUntilMs) {
+    const d = state.hintTarget;
+    const lx = cx + (d.x - state.pointer.x) * zoom;
+    const ly = cy + (d.y - state.pointer.y) * zoom;
+    if (Math.hypot(lx - cx, ly - cy) <= lensR + (d.r + 16) * zoom) {
+      ctx.strokeStyle = '#ffd75e';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(lx, ly, (d.r + 16) * zoom, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  // Titik pusat: penanda persis di titik bidik pointer.
+  ctx.fillStyle = '#ffd75e';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(22,11,46,0.9)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.restore();
   ctx.strokeStyle = '#ffd75e';
-  ctx.lineWidth = 7;
+  ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.arc(cx, cy, lensR, 0, Math.PI * 2);
   ctx.stroke();
   ctx.strokeStyle = '#8a5a2b';
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 9;
   ctx.beginPath();
   ctx.moveTo(cx + lensR * 0.72, cy + lensR * 0.72);
   ctx.lineTo(cx + lensR * 1.18, cy + lensR * 1.18);
   ctx.stroke();
   ctx.fillStyle = 'rgba(22,11,46,0.85)';
-  roundRect(ctx, cx - 30, cy - lensR + 8, 60, 26, 13);
+  roundRect(ctx, cx - 28, cy - lensR + 7, 56, 24, 12);
   ctx.fill();
-  text(ctx, '2×', cx, cy - lensR + 22, 17, '#ffd75e');
+  text(ctx, '2×', cx, cy - lensR + 20, 16, '#ffd75e');
 }
 
 function drawHud(ctx, state) {
@@ -207,8 +239,17 @@ function drawHud(ctx, state) {
   text(ctx, formatClock(state.secondsLeft), 612, y + 34, 26, timeColor);
   text(ctx, 'SKOR', 706, y + 6, 17, '#cfd6e4');
   text(ctx, String(state.score), 706, y + 34, 26, '#ffffff');
-  text(ctx, 'SALAH', 792, y + 6, 17, '#cfd6e4');
-  text(ctx, String(state.wrongClicks), 792, y + 34, 26, '#ffffff');
+  // Blok combo: pengali besar oranye + pips streak menuju pengali berikut.
+  const multiplier = comboMultiplier(state.combo || 0);
+  text(ctx, 'COMBO', 812, y + 2, 16, '#cfd6e4');
+  const comboColor = multiplier >= 2 ? '#ff9a3d' : multiplier === 1 ? '#ffffff' : '#6e7d99';
+  text(ctx, `×${multiplier}`, 812, y + 28, 30, comboColor);
+  for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = i < Math.min(state.combo || 0, 5) ? '#ff9a3d' : '#3a2c5e';
+    ctx.beginPath();
+    ctx.arc(780 + i * 16, y + 50, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   for (const b of hudButtons(state)) {
     const active = (b.id === 'magnifier' && state.magnifierOn) || (b.id === 'hint' && state.hintsLeft > 0);
     ctx.fillStyle = active ? '#1f8a5a' : '#3a2c5e';
@@ -219,7 +260,16 @@ function drawHud(ctx, state) {
     ctx.stroke();
     text(ctx, b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, 17, '#ffffff');
   }
-  text(ctx, 'Ketuk perbedaan di Gambar A atau Gambar B · KACA memperbesar 2× · PETUNJUK menyorot satu perbedaan (−50 poin)', VIEW_W / 2, VIEW_H - 15, 15, '#9fb4d8');
+  // Baris instruksi: dipendekkan dan dikecilkan otomatis agar tidak
+  // pernah terpotong di tepi layar.
+  const instruction = 'Ketuk perbedaan di A atau B · Temuan beruntun = COMBO ×5 · KACA zoom 2× · PETUNJUK −50';
+  let instructionSize = 15;
+  ctx.font = `bold ${instructionSize}px system-ui, sans-serif`;
+  while (ctx.measureText(instruction).width > VIEW_W - 80 && instructionSize > 11) {
+    instructionSize -= 1;
+    ctx.font = `bold ${instructionSize}px system-ui, sans-serif`;
+  }
+  text(ctx, instruction, VIEW_W / 2, VIEW_H - 16, instructionSize, '#9fb4d8');
 }
 
 function drawCrosshair(ctx, state) {
@@ -312,23 +362,34 @@ export function renderWin(ctx, state) {
   drawHeader(ctx);
   const allDone = LEVELS.every((l) => state.progress[l.id]);
   const level = state.level;
-  const result = state.lastResult || { score: 0, stars: 0, secondsLeft: 0, wrongClicks: 0, hintsUsed: 0 };
+  const result = state.lastResult || { score: 0, stars: 0, secondsLeft: 0, wrongClicks: 0, hintsUsed: 0, bestCombo: 0, comboBonus: 0 };
   ctx.fillStyle = '#241733';
-  roundRect(ctx, VIEW_W / 2 - 360, 170, 720, 380, 18);
+  roundRect(ctx, VIEW_W / 2 - 400, 148, 800, 464, 18);
   ctx.fill();
   ctx.strokeStyle = '#ffd75e';
   ctx.lineWidth = 3;
   ctx.stroke();
-  text(ctx, allDone ? 'SEMUA LEVEL SELESAI!' : 'LEVEL SELESAI!', VIEW_W / 2, 225, 40, '#2ee66b');
-  text(ctx, allDone ? 'Kamu menemukan 60 perbedaan di Stasiun Kereta Senja' : `${level.id}. ${level.name} — semua perbedaan ditemukan`, VIEW_W / 2, 268, 21, '#ffffff');
-  drawStars(ctx, VIEW_W / 2 - 70, 320, result.stars, 26);
-  text(ctx, `Skor level ${result.score}`, VIEW_W / 2, 375, 26, '#ffd75e');
-  text(ctx, `Sisa waktu ${formatClock(result.secondsLeft)} · Salah klik ${result.wrongClicks} · Petunjuk ${result.hintsUsed}`, VIEW_W / 2, 412, 19, '#cfd6e4');
-  text(ctx, `Total skor ${totalScore(state.progress)} · Bintang ${totalStars(state.progress)}/18`, VIEW_W / 2, 448, 21, '#ffffff');
+  text(ctx, allDone ? 'SEMUA LEVEL SELESAI!' : 'LEVEL SELESAI!', VIEW_W / 2, 196, 38, '#2ee66b');
+  text(ctx, allDone ? 'Kamu menemukan 60 perbedaan di Stasiun Kereta Senja' : `${level.id}. ${level.name} — semua perbedaan ditemukan`, VIEW_W / 2, 234, 20, '#ffffff');
+  drawStars(ctx, VIEW_W / 2 - 64, 278, result.stars, 24);
+  text(ctx, `Skor level ${result.score}`, VIEW_W / 2 - 150, 322, 25, '#ffd75e', 'right');
+  text(ctx, `Combo terbaik ×${result.bestCombo || 0}`, VIEW_W / 2 - 120, 322, 25, '#ff9a3d', 'left');
+  text(ctx, `Sisa waktu ${formatClock(result.secondsLeft)} · Salah klik ${result.wrongClicks} · Petunjuk ${result.hintsUsed} · Bonus combo +${result.comboBonus || 0}`, VIEW_W / 2, 354, 18, '#cfd6e4');
+  // Rekap enam level: bintang dan skor terbaik per level, dua kolom.
+  text(ctx, 'REKAP 6 LEVEL', VIEW_W / 2, 392, 16, '#9fb4d8');
+  LEVELS.forEach((l, i) => {
+    const entry = state.progress[l.id];
+    const colX = i < 3 ? VIEW_W / 2 - 368 : VIEW_W / 2 + 24;
+    const rowY = 424 + (i % 3) * 30;
+    text(ctx, `${l.id}. ${l.name}`, colX, rowY, 17, entry ? '#ffffff' : '#6e7d99', 'left');
+    drawStars(ctx, colX + 212, rowY, entry ? entry.stars : 0, 8);
+    text(ctx, entry ? String(entry.score) : '—', colX + 352, rowY, 17, entry ? '#ffd75e' : '#6e7d99', 'right');
+  });
+  text(ctx, `Total skor ${totalScore(state.progress)} · Bintang ${totalStars(state.progress)}/18`, VIEW_W / 2, 520, 20, '#ffffff');
   ctx.fillStyle = '#1f8a5a';
-  roundRect(ctx, VIEW_W / 2 - 150, 478, 300, 52, 12);
+  roundRect(ctx, VIEW_W / 2 - 150, 540, 300, 50, 12);
   ctx.fill();
-  text(ctx, allDone ? 'MAIN LAGI (MENU)' : 'LEVEL BERIKUTNYA', VIEW_W / 2, 505, 20, '#ffffff');
+  text(ctx, allDone ? 'MAIN LAGI (MENU)' : 'LEVEL BERIKUTNYA', VIEW_W / 2, 566, 20, '#ffffff');
   text(ctx, 'Enter: lanjut · R: ulangi level · Esc: menu', VIEW_W / 2, VIEW_H - 40, 17, '#9fb4d8');
 }
 

@@ -9,6 +9,8 @@ export const WRONG_CLICK_TIME_PENALTY = 5;
 export const HINT_COST = 50;
 export const HINTS_PER_LEVEL = 3;
 export const TIME_BONUS_PER_SECOND = 4;
+export const COMBO_MAX_MULTIPLIER = 5;
+export const COMBO_BONUS_PER_STEP = 120;
 
 // Generator acak berbenih (mulberry32) untuk dekorasi adegan yang stabil.
 export function seededRandom(seed) {
@@ -43,9 +45,27 @@ export function isInsidePanel(x, y) {
   return x >= 0 && x <= PANEL_W && y >= 0 && y <= PANEL_H;
 }
 
-// Skor satu level dari keadaan akhir: temuan, salah klik, hint, sisa waktu.
-export function levelScore({ foundCount, wrongClicks, hintsUsed, secondsLeft, completed }) {
+// Combo: temuan beruntun tanpa salah klik menaikkan pengali skor.
+// Temuan ke-1 beruntun = ×1, ke-2 = ×2, ... ke-5 dan seterusnya = ×5.
+// Salah klik memutus combo kembali ke 0 (diurus pemanggil).
+export function comboMultiplier(streak) {
+  if (!Number.isFinite(streak) || streak <= 0) return 0;
+  return Math.min(Math.floor(streak), COMBO_MAX_MULTIPLIER);
+}
+
+// Bonus poin untuk satu temuan pada streak tertentu (streak sesudah temuan
+// ini dihitung): temuan pertama beruntun tanpa bonus, lalu +120 per langkah.
+export function comboBonusForFind(streak) {
+  const multiplier = comboMultiplier(streak);
+  if (multiplier <= 1) return 0;
+  return COMBO_BONUS_PER_STEP * (multiplier - 1);
+}
+
+// Skor satu level dari keadaan akhir: temuan, bonus combo terkumpul,
+// salah klik, hint, sisa waktu.
+export function levelScore({ foundCount, wrongClicks, hintsUsed, secondsLeft, completed, comboBonus = 0 }) {
   let score = foundCount * POINTS_PER_FIND;
+  score += Math.max(0, comboBonus || 0);
   score -= wrongClicks * WRONG_CLICK_PENALTY;
   score -= hintsUsed * HINT_COST;
   if (completed) score += Math.max(0, Math.floor(secondsLeft)) * TIME_BONUS_PER_SECOND;

@@ -16,9 +16,11 @@ Enam level, 60 perbedaan: Peron Senja, Gerbong Malam, Jembatan Kereta,
 Ruang Tunggu, Depo Lokomotif, dan Pasar Stasiun Malam. Tiap level punya
 timer hitung mundur yang makin ketat, skor dengan bonus sisa waktu, tiga
 petunjuk penyorot per level, dan kaca pembesar 2× yang mengikuti sentuhan
-atau mouse. Salah ketuk memotong waktu dan skor. Selesaikan level untuk
-mengumpulkan bintang, dan selesaikan keenamnya untuk menemukan semua 60
-perbedaan.
+atau mouse. Temuan beruntun tanpa salah ketuk membangun combo hingga ×5:
+pengali combo tampil besar di HUD dan menambah bonus skor per temuan,
+sedangkan salah ketuk memutus combo serta memotong waktu dan skor.
+Selesaikan level untuk mengumpulkan bintang dan melihat rekap enam level,
+dan selesaikan keenamnya untuk menemukan semua 60 perbedaan.
 
 Semua adegan digambar dengan kode canvas 2D — langit senja, skyline jendela
 menyala, rentet lampu, kereta detail, penumpang berwajah, gerobak bakso,

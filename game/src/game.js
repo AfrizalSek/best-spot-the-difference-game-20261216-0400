@@ -5,6 +5,8 @@ import { LEVELS, levelById } from './levels.js';
 import {
   HINTS_PER_LEVEL,
   WRONG_CLICK_TIME_PENALTY,
+  comboBonusForFind,
+  comboMultiplier,
   findDifferenceAt,
   levelScore,
   pickHintTarget,
@@ -33,6 +35,9 @@ const state = {
   hintUntilMs: 0,
   secondsLeft: LEVELS[0].timeLimit,
   score: 0,
+  combo: 0, // temuan beruntun tanpa salah klik
+  bestCombo: 0,
+  comboBonus: 0, // bonus combo terkumpul di level ini
   magnifierOn: false,
   pointer: null, // {panel, x, y} dalam koordinat panel
   keyboardAim: null, // {panel, x, y} bidik keyboard
@@ -79,6 +84,7 @@ function refreshScore() {
     hintsUsed: state.hintsUsed,
     secondsLeft: state.secondsLeft,
     completed: false,
+    comboBonus: state.comboBonus,
   });
 }
 
@@ -89,6 +95,9 @@ function startLevel(levelId) {
   state.hintsUsed = 0;
   state.hintsLeft = HINTS_PER_LEVEL;
   state.hintTarget = null;
+  state.combo = 0;
+  state.bestCombo = 0;
+  state.comboBonus = 0;
   state.secondsLeft = state.level.timeLimit;
   state.wrongMark = null;
   state.keyboardAim = null;
@@ -105,6 +114,7 @@ function finishLevel() {
     hintsUsed: state.hintsUsed,
     secondsLeft,
     completed: true,
+    comboBonus: state.comboBonus,
   });
   const stars = starsForLevel({
     completed: true,
@@ -113,10 +123,22 @@ function finishLevel() {
     wrongClicks: state.wrongClicks,
     hintsUsed: state.hintsUsed,
   });
-  state.lastResult = { score, stars, secondsLeft, wrongClicks: state.wrongClicks, hintsUsed: state.hintsUsed };
+  state.lastResult = {
+    score,
+    stars,
+    secondsLeft,
+    wrongClicks: state.wrongClicks,
+    hintsUsed: state.hintsUsed,
+    bestCombo: state.bestCombo,
+    comboBonus: state.comboBonus,
+  };
   const previous = state.progress[state.level.id];
   if (!previous || score > previous.score) {
-    state.progress[state.level.id] = { score, stars: Math.max(stars, previous?.stars || 0) };
+    state.progress[state.level.id] = {
+      score,
+      stars: Math.max(stars, previous?.stars || 0),
+      bestCombo: Math.max(state.bestCombo, previous?.bestCombo || 0),
+    };
     saveProgress();
   }
   state.screen = 'win';
@@ -149,10 +171,16 @@ function tapPanel(panel, x, y) {
   if (hit && !state.found.has(hit.id)) {
     state.found.add(hit.id);
     state.hintTarget = null;
+    state.combo += 1;
+    state.bestCombo = Math.max(state.bestCombo, state.combo);
+    const bonus = comboBonusForFind(state.combo);
+    state.comboBonus += bonus;
     refreshScore();
     playFoundSound();
     const sisa = remainingCount(state.level, state.found);
-    showMessage(sisa === 0 ? 'Semua perbedaan ditemukan!' : `Ketemu: ${hit.label}! Sisa ${sisa}`);
+    const multiplier = comboMultiplier(state.combo);
+    const comboText = multiplier >= 2 ? `COMBO ×${multiplier}! (+${bonus}) ` : '';
+    showMessage(sisa === 0 ? 'Semua perbedaan ditemukan!' : `${comboText}Ketemu: ${hit.label}! Sisa ${sisa}`);
     if (sisa === 0) finishLevel();
     return;
   }
@@ -160,12 +188,16 @@ function tapPanel(panel, x, y) {
     showMessage('Perbedaan itu sudah ditemukan');
     return;
   }
+  const comboWas = state.combo;
+  state.combo = 0;
   state.wrongClicks += 1;
   state.secondsLeft = Math.max(0, state.secondsLeft - WRONG_CLICK_TIME_PENALTY);
   state.wrongMark = { panel, x, y, untilMs: state.timeMs + 700 };
   refreshScore();
   playWrongSound();
-  showMessage(`Bukan di situ — waktu −${WRONG_CLICK_TIME_PENALTY} detik`);
+  showMessage(comboWas >= 2
+    ? `Bukan di situ — combo ×${comboMultiplier(comboWas)} putus! Waktu −${WRONG_CLICK_TIME_PENALTY} detik`
+    : `Bukan di situ — waktu −${WRONG_CLICK_TIME_PENALTY} detik`);
   if (state.secondsLeft <= 0) state.screen = 'timeout';
 }
 
@@ -202,7 +234,7 @@ function handleTap(viewX, viewY) {
     return;
   }
   if (state.screen === 'win') {
-    if (viewX >= VIEW_W / 2 - 150 && viewX <= VIEW_W / 2 + 150 && viewY >= 478 && viewY <= 530) {
+    if (viewX >= VIEW_W / 2 - 150 && viewX <= VIEW_W / 2 + 150 && viewY >= 540 && viewY <= 590) {
       const next = LEVELS.find((l) => l.id === state.level.id + 1);
       if (next) startLevel(next.id);
       else state.screen = 'menu';
@@ -294,27 +326,37 @@ function applyShotMode() {
   state.timeMs = 4000;
   if (shotMode === 'cover') {
     startLevel(1);
-    // Tiga temuan yang cincinnya tidak menimpa payung gerobak:
-    // balon, warna gerbong, sinyal.
+    // Tiga temuan beruntun (combo ×3) yang cincinnya tidak menimpa payung
+    // gerobak: balon, warna gerbong, sinyal. Skor jujur dari aturan main:
+    // 3 temuan (360) + bonus combo (0+120+240) = 720.
     state.found = new Set(['l1-sky', 'l1-train', 'l1-signal']);
-    state.wrongClicks = 1;
+    state.combo = 3;
+    state.bestCombo = 3;
+    state.comboBonus = comboBonusForFind(1) + comboBonusForFind(2) + comboBonusForFind(3);
+    state.wrongClicks = 0;
     state.secondsLeft = 47;
     refreshScore();
-    state.score = 1181;
     state.magnifierOn = true;
-    state.pointer = { panel: 'A', x: 360, y: 150 };
+    // Lensa kecil di pojok kiri-bawah panel A, tepat di koper (l1-bag):
+    // memperbesar swap koper tanpa menimpa tiga cincin temuan.
+    state.pointer = { panel: 'A', x: 88, y: 292 };
     state.message = '';
     state.messageUntilMs = 0;
   } else if (shotMode === 'jembatan') {
     startLevel(3);
     state.found = new Set(['l3-loco', 'l3-boat']);
+    state.combo = 2;
+    state.bestCombo = 2;
+    state.comboBonus = comboBonusForFind(1) + comboBonusForFind(2);
     state.wrongClicks = 2;
     state.hintsUsed = 1;
     state.hintsLeft = HINTS_PER_LEVEL - 1;
     state.secondsLeft = 83;
     refreshScore();
     state.magnifierOn = true;
-    state.pointer = { panel: 'A', x: 300, y: 178 };
+    // Lensa di tepi kiri panel A, tepat di pohon tepi sungai (l3-tree):
+    // isi zoom kaya (pohon + rangka jembatan) dan tidak menimpa cincin.
+    state.pointer = { panel: 'A', x: 60, y: 210 };
     state.hintTarget = state.level.differences.find((d) => d.id === 'l3-truss');
     state.hintUntilMs = state.timeMs + 999999;
     state.message = '';
@@ -328,19 +370,20 @@ function applyShotMode() {
     state.menuFocus = 3;
   } else if (shotMode === 'win') {
     state.progress = {
-      1: { score: 1540, stars: 3 },
-      2: { score: 1210, stars: 2 },
-      3: { score: 1390, stars: 3 },
-      4: { score: 1180, stars: 2 },
-      5: { score: 1420, stars: 3 },
-      6: { score: 1600, stars: 3 },
+      1: { score: 1540, stars: 3, bestCombo: 3 },
+      2: { score: 1210, stars: 2, bestCombo: 2 },
+      3: { score: 1390, stars: 3, bestCombo: 4 },
+      4: { score: 1180, stars: 2, bestCombo: 3 },
+      5: { score: 1420, stars: 3, bestCombo: 4 },
+      6: { score: 1600, stars: 3, bestCombo: 4 },
     };
     startLevel(6);
     state.found = new Set(state.level.differences.map((d) => d.id));
     state.wrongClicks = 1;
     state.hintsUsed = 1;
     state.secondsLeft = 42;
-    state.lastResult = { score: 1600, stars: 3, secondsLeft: 42, wrongClicks: 1, hintsUsed: 1 };
+    state.bestCombo = 4;
+    state.lastResult = { score: 1600, stars: 3, secondsLeft: 42, wrongClicks: 1, hintsUsed: 1, bestCombo: 4, comboBonus: 840 };
     state.screen = 'win';
   }
 }

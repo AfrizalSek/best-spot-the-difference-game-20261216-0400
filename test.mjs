@@ -4,6 +4,8 @@
 import { LEVELS, PANEL_H, PANEL_W, levelById, totalDifferences } from './game/src/levels.js';
 import {
   HINTS_PER_LEVEL,
+  comboBonusForFind,
+  comboMultiplier,
   differencesOverlap,
   findDifferenceAt,
   formatClock,
@@ -149,6 +151,48 @@ for (const id of ['l1-sky', 'l1-train', 'l1-signal']) {
   check(d && !differencesOverlap(d, umbrella), `cincin cover ${id} tidak menimpa payung`);
 }
 check(umbrella.a !== umbrella.b, 'payung cover adalah swap warna nyata');
+
+// --- Combo: pengali naik per temuan beruntun, mentok ×5, putus saat salah ---
+check(comboMultiplier(0) === 0, 'combo streak 0 = ×0');
+check(comboMultiplier(1) === 1, 'combo streak 1 = ×1');
+check(comboMultiplier(2) === 2, 'combo streak 2 = ×2');
+check(comboMultiplier(3) === 3, 'combo streak 3 = ×3');
+check(comboMultiplier(4) === 4, 'combo streak 4 = ×4');
+check(comboMultiplier(5) === 5, 'combo streak 5 = ×5');
+check(comboMultiplier(6) === 5, 'combo streak 6 mentok ×5');
+check(comboMultiplier(10) === 5, 'combo streak 10 mentok ×5');
+check(comboMultiplier(-3) === 0, 'combo streak negatif = ×0');
+check(comboBonusForFind(0) === 0, 'bonus combo streak 0 = 0');
+check(comboBonusForFind(1) === 0, 'bonus combo temuan pertama = 0');
+check(comboBonusForFind(2) === 120, 'bonus combo streak 2 = 120');
+check(comboBonusForFind(3) === 240, 'bonus combo streak 3 = 240');
+check(comboBonusForFind(4) === 360, 'bonus combo streak 4 = 360');
+check(comboBonusForFind(5) === 480, 'bonus combo streak 5 = 480');
+check(comboBonusForFind(9) === 480, 'bonus combo streak 9 mentok 480');
+// Simulasi urutan main: temuan menaikkan streak, salah klik mereset ke 0.
+function simulateCombo(actions) {
+  let streak = 0;
+  let bonus = 0;
+  let best = 0;
+  for (const action of actions) {
+    if (action === 'find') {
+      streak += 1;
+      best = Math.max(best, streak);
+      bonus += comboBonusForFind(streak);
+    } else streak = 0;
+  }
+  return { streak, bonus, best };
+}
+const runThree = simulateCombo(['find', 'find', 'find']);
+check(runThree.bonus === 360 && runThree.best === 3, 'tiga temuan beruntun: bonus 360, best ×3');
+const runBroken = simulateCombo(['find', 'find', 'wrong', 'find']);
+check(runBroken.bonus === 120 && runBroken.streak === 1, 'combo putus saat salah: bonus berhenti, streak reset');
+const runPerfect = simulateCombo(Array(10).fill('find'));
+check(runPerfect.bonus === 3600 && runPerfect.best === 10, 'sepuluh temuan beruntun: bonus total 3600');
+// Skor cover v2: 3 temuan beruntun tanpa salah = 360 + 360 = 720.
+check(levelScore({ foundCount: 3, wrongClicks: 0, hintsUsed: 0, secondsLeft: 47, completed: false, comboBonus: runThree.bonus }) === 720, 'skor cover v2 (combo ×3) = 720');
+check(levelScore({ foundCount: 10, wrongClicks: 0, hintsUsed: 0, secondsLeft: 0, completed: true, comboBonus: runPerfect.bonus }) === 4800, 'level sempurna dengan combo = 4800');
+check(levelScore({ foundCount: 3, wrongClicks: 1, hintsUsed: 0, secondsLeft: 47, completed: false, comboBonus: 0 }) === 335, 'comboBonus 0 sama dengan skor lama');
 
 console.log(`passed: ${passed}, failed: ${failed}`);
 if (failures.length > 0) {
