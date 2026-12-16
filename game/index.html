@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stasiun Kereta Senja — Spot the Difference</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #160b2e; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: pointer; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Stasiun Kereta Senja: temukan 10 perbedaan di tiap level. Ketuk perbedaan pada Gambar A atau Gambar B. Tombol H petunjuk, M kaca pembesar, panah dan Enter untuk keyboard."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/game.js"></script>
+</body>
+</html>
